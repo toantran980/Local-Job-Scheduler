@@ -1,10 +1,10 @@
 #
-# Makefile - POSIX IPC Sender & Receiver
+# Makefile - POSIX IPC Local Job Scheduler
 # Author: Toan Tran
 # Version: 1.0.0
 #
 # Targets:
-#   all         - Build sender and receiver (release)
+#   all         - Build the scheduler daemon and client (release)
 #   debug       - Build with debug flags and no optimization
 #   release     - Build with optimization (default)
 #   install     - Install binaries to /usr/local/bin
@@ -32,8 +32,8 @@ BUILDDIR := build
 
 # Sources and targets
 SRCS     := $(SRCDIR)/sender.c $(SRCDIR)/receiver.c
-OBJS     := $(SRCDIR)/log.o $(SRCDIR)/crc32.o $(SRCDIR)/ipc_utils.o
-TARGETS  := send_c recv_c
+OBJS     := $(SRCDIR)/log.o $(SRCDIR)/crc32.o
+TARGETS  := jobctl jobd
 
 # Installation prefix
 PREFIX   := /usr/local
@@ -89,10 +89,10 @@ $(SRCDIR)/ipc_utils.o: $(SRCDIR)/ipc_utils.c $(SRCDIR)/ipc_utils.h $(SRCDIR)/log
 # Binary linking
 # ===================================================================
 
-send_c: $(SRCDIR)/sender.o $(OBJS)
+jobctl: $(SRCDIR)/sender.o $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
 
-recv_c: $(SRCDIR)/receiver.o $(OBJS)
+jobd: $(SRCDIR)/receiver.o $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
 
 # ===================================================================
@@ -102,14 +102,14 @@ recv_c: $(SRCDIR)/receiver.o $(OBJS)
 install: $(TARGETS)
 	@echo "Installing to $(DESTDIR)$(BINDIR)..."
 	install -d $(DESTDIR)$(BINDIR)
-	install -m 755 send_c $(DESTDIR)$(BINDIR)/ipc-send
-	install -m 755 recv_c $(DESTDIR)$(BINDIR)/ipc-recv
-	@echo "Installed: $(DESTDIR)$(BINDIR)/ipc-send, $(DESTDIR)$(BINDIR)/ipc-recv"
+	install -m 755 jobctl $(DESTDIR)$(BINDIR)/jobctl
+	install -m 755 jobd $(DESTDIR)$(BINDIR)/jobd
+	@echo "Installed: $(DESTDIR)$(BINDIR)/jobctl, $(DESTDIR)$(BINDIR)/jobd"
 
 uninstall:
 	@echo "Removing from $(DESTDIR)$(BINDIR)..."
-	rm -f $(DESTDIR)$(BINDIR)/ipc-send
-	rm -f $(DESTDIR)$(BINDIR)/ipc-recv
+	rm -f $(DESTDIR)$(BINDIR)/jobctl
+	rm -f $(DESTDIR)$(BINDIR)/jobd
 	@echo "Uninstalled successfully"
 
 # ===================================================================
@@ -142,14 +142,14 @@ dist:
 # ===================================================================
 
 help:
-	@echo "POSIX IPC Sender & Receiver - Makefile"
+	@echo "POSIX IPC Local Job Scheduler - Makefile"
 	@echo ""
 	@echo "Targets:"
-	@echo "  all       - Build sender and receiver (release mode, default)"
+	@echo "  all       - Build jobd and jobctl (release mode, default)"
 	@echo "  debug     - Build with debug flags and sanitizers"
 	@echo "  release   - Build with optimization flags"
-	@echo "  install   - Install to $(DESTDIR)$(BINDIR) as ipc-send, ipc-recv"
-	@echo "  uninstall - Remove installed binaries"
+	@echo "  install   - Install to $(DESTDIR)$(BINDIR) as jobd, jobctl"
+	@echo "  uninstall - Remove installed scheduler commands"
 	@echo "  clean     - Remove build artifacts"
 	@echo "  dist      - Create source tarball"
 	@echo "  help      - Show this message"

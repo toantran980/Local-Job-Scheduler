@@ -1,115 +1,46 @@
-/**
- * @file msg.h
- * @brief Shared message structures, constants, and POSIX IPC object names.
- * @author Toan Tran
- * @version 1.0.0
- */
-
+/** @file msg.h @brief Shared protocol and state for the POSIX local job scheduler. */
 #ifndef MSG_H
 #define MSG_H
 
-#include <stdio.h>
 #include <stdint.h>
+#include <semaphore.h>
+#include <sys/types.h>
 
-#ifdef __cplusplus
-extern "C" {
+#define SCHEDULER_VERSION "2.0.0"
+#define SCHEDULER_MAGIC 0x4A4F4253u
+#define SHM_NAME "/posix_job_state"
+#define MQ_REQUEST_NAME "/posix_job_requests"
+#define MQ_WORK_NAME "/posix_job_work"
+#define MQ_MAX_MSG 10
+#define MAX_JOBS 64
+#define MAX_ARGUMENT 256
+#define MAX_RESULT 256
+#define MAX_REPLY_QUEUE 64
+
+typedef enum { JOB_HASH = 1, JOB_WORDCOUNT = 2, JOB_SLEEP = 3 } job_type_t;
+typedef enum { JOB_EMPTY = 0, JOB_QUEUED, JOB_RUNNING, JOB_SUCCEEDED, JOB_FAILED } job_status_t;
+
+typedef struct {
+    uint64_t id;
+    job_type_t type;
+    job_status_t status;
+    pid_t worker_pid;
+    unsigned int progress;
+    char argument[MAX_ARGUMENT];
+    char result[MAX_RESULT];
+    int64_t created_at;
+    int64_t started_at;
+    int64_t finished_at;
+} job_record_t;
+
+typedef struct {
+    uint32_t magic;
+    sem_t mutex;
+    uint64_t next_job_id;
+    job_record_t jobs[MAX_JOBS];
+} scheduler_state_t;
+
+typedef struct { job_type_t type; char argument[MAX_ARGUMENT]; char reply_queue[MAX_REPLY_QUEUE]; } job_submission_t;
+typedef struct { uint64_t id; job_type_t type; char argument[MAX_ARGUMENT]; } job_work_item_t;
+typedef struct { int accepted; uint64_t job_id; char message[MAX_RESULT]; } job_reply_t;
 #endif
-
-/* ===================================================================
- * Constants
- * =================================================================== */
-
-/** Maximum payload size for a single message (bytes) */
-#define MAX_MSG_PAYLOAD 100
-
-/** The message type for data chunks sent by sender to receiver */
-#define SENDER_DATA_TYPE 1
-
-/** The message type indicating the receiver has finished reading a chunk */
-#define RECV_DONE_TYPE 2
-
-/** The message type for file name transfer */
-#define FILE_NAME_TRANSFER_TYPE 3
-
-/** Maximum file name size (including null terminator) */
-#define MAX_FILE_NAME_SIZE 100
-
-/** Default shared memory chunk size */
-#define DEFAULT_CHUNK_SIZE 4096
-
-/** Minimum allowed chunk size */
-#define MIN_CHUNK_SIZE 512
-
-/** Maximum allowed chunk size */
-#define MAX_CHUNK_SIZE (1024 * 1024)  /* 1 MB */
-
-/** Default message queue timeout (seconds) */
-#define DEFAULT_TIMEOUT_SEC 30
-
-/* POSIX IPC object names */
-#define SHM_NAME        "/ipc_shm"
-#define MQ_SEND_NAME    "/ipc_mq_send"
-#define MQ_ACK_NAME     "/ipc_mq_ack"
-
-/* POSIX message queue attributes */
-#define MQ_MAX_MSG      10
-#define MQ_MSG_SIZE     sizeof(struct fileNameMsg)
-
-/* ===================================================================
- * Data Structures
- * =================================================================== */
-
-/**
- * @brief Message structure for transferring the file name from sender to receiver.
- */
-struct fileNameMsg {
-    /** The message type (should be FILE_NAME_TRANSFER_TYPE) */
-    long mtype;
-    /** The name of the file being transferred (null-terminated) */
-    char fileName[MAX_FILE_NAME_SIZE];
-};
-
-/**
- * @brief Message structure sent from sender to receiver indicating
- *        that a chunk of data is ready in shared memory.
- */
-struct message {
-    /** The message type (should be SENDER_DATA_TYPE) */
-    long mtype;
-    /** Number of bytes ready in shared memory (0 signals end of transfer) */
-    int size;
-};
-
-/**
- * @brief Message structure sent from receiver to sender acknowledging
- *        that a data chunk has been successfully read and saved.
- */
-struct ackMessage {
-    /** The message type (should be RECV_DONE_TYPE) */
-    long mtype;
-};
-
-/**
- * @brief CRC32 checksum message sent at the end of a transfer.
- */
-struct crcMessage {
-    /** The message type */
-    long mtype;
-    /** The CRC32 checksum of the entire transferred data */
-    uint32_t crc;
-};
-
-/**
- * @brief Program-wide version information.
- */
-#define IPC_VERSION_MAJOR 1
-#define IPC_VERSION_MINOR 0
-#define IPC_VERSION_PATCH 0
-
-#define IPC_VERSION_STRING "1.0.0"
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif /* MSG_H */

@@ -1,269 +1,117 @@
-# POSIX IPC Sender & Receiver
+# POSIX IPC Local Job Scheduler
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
 
-A production-grade C implementation of interprocess communication (IPC) using POSIX shared memory and message queues. Two processes collaborate to transfer files efficiently with data integrity verification, progress reporting, and robust error handling.
+A local job scheduler written in C. Instead of a one-off sender/receiver file-transfer exercise, this project accepts named jobs, dispatches them to a worker pool, tracks their lifecycle in shared memory, and exposes a small command-line interface for submitting and monitoring work.
+
+## Project Overview
+
+`jobd` is a long-running scheduler daemon. It assigns a durable-in-memory job ID, records state transitions, and sends work to one of several worker processes. `jobctl` is an independent client that can submit jobs and inspect their status. The project uses POSIX message queues for submission and dispatch, shared memory for the job table, and a process-shared semaphore to protect shared state.
 
 ## Features
 
-### Core IPC
+- Configurable worker pool (1–16 worker processes)
+- Job IDs and lifecycle states: queued, running, succeeded, and failed
+- Concurrent clients with private reply queues for submission acknowledgements
+- Shared job table with progress, worker PID, timestamps, arguments, and results
+- Automatic replacement of completed jobs after one hour when capacity is needed
+- Graceful daemon shutdown and cleanup of IPC resources
+- Three useful built-in job types:
+  - `hash <file>`: calculate a streaming CRC32 and byte count
+  - `wordcount <file>`: calculate lines, words, and bytes
+  - `sleep <seconds>`: a visible long-running job that reports progress
 
-- **POSIX Shared Memory** (`shm_open`, `mmap`) — High-speed data buffer for transferring file contents between processes.
-- **POSIX Message Queues** (`mq_open`, `mq_send`, `mq_receive`) — Reliable synchronization and control signaling.
+## Requirements
 
-### Production-Grade Enhancements
-
-- **Binary File Support** — Reads and writes in binary mode (`"rb"` / `"wb"`); handles any file type (images, archives, executables, etc.).
-- **Data Integrity Verification** — CRC32 checksum computed on-the-fly during transfer; verified at the receiver for corruption detection.
-- **Real-Time Progress & Metrics** — Percentage complete, transfer speed (KB/s), and elapsed time displayed during transfer.
-- **Graceful Signal Handling** — Both programs handle `SIGINT` and `SIGTERM`, cleaning up all IPC resources before exit.
-- **Configurable Chunk Size** — Choose shared memory buffer size from 512 bytes to 1 MB (`-c` option).
-- **Custom Output Path** — Specify the destination file path (`-o` option on receiver).
-- **Overwrite Protection** — Prevent accidental overwrites; use `-f` to force overwrite.
-- **Structured Logging** — Timestamped log levels (ERROR, WARN, INFO, DEBUG) with optional file output.
-- **Robust Error Handling** — Input validation, descriptive error messages, and proper cleanup on failure.
-- **Comprehensive CLI** — Standard `--help`, `--version`, `-v` (verbose), `-q` (quiet) flags on both programs.
-
-## Prerequisites
-
-- **Operating System:** Linux or any POSIX-compliant system (macOS, BSD).
-- **Compiler:** GCC (or any C99/C11 compatible compiler).
-- **Libraries:** `librt` (POSIX shared memory and message queues). On Linux this is part of `glibc`.
-
-## Quick Start
-
-```bash
-# 1. Build the programs
-make
-
-# 2. Start the receiver (in terminal 1)
-./recv_c
-
-# 3. Start the sender (in terminal 2)
-./send_c example.txt
-
-# 4. Find the received file
-# The receiver creates "example.txt__recv" (or use -o to specify path)
-```
-
-## Project Structure
-
-```
-├── Makefile          — Build system (release, debug, install, uninstall, dist)
-├── VERSION           — Version identifier
-├── README.md         — This file
-├── TODO.md           — Progress tracking
-├── src/
-│   ├── msg.h         — Shared header: message structures, constants, IPC object names
-│   ├── sender.c      — Sender program: reads & transfers files
-│   ├── receiver.c    — Receiver program: receives & writes files
-│   ├── log.h         — Logging module: levels, timestamps, file output
-│   ├── log.c         — Logging implementation
-│   ├── crc32.h       — CRC32 checksum: data integrity verification
-│   ├── crc32.c       — CRC32 implementation (IEEE 802.3 polynomial)
-│   ├── ipc_utils.h   — Shared IPC utilities: init, cleanup, signal handling
-│   └── ipc_utils.c   — IPC utility implementation
-├── send_c            — Compiled sender binary
-├── recv_c            — Compiled receiver binary
-└── *.o               — Compiled object files
-```
+- Linux or another POSIX platform with POSIX message queues and shared memory
+- GCC or another C11-compatible compiler
+- `librt` (usually included with modern glibc)
 
 ## Build
 
-### Release (default)
-
 ```bash
 make
 ```
 
-### Debug (with sanitizers)
+This creates:
+
+- `jobd` — scheduler daemon and worker pool
+- `jobctl` — command-line client
+
+## Quick start
+
+In the first terminal, start the scheduler with four workers:
 
 ```bash
-make debug
+./jobd --workers 4
 ```
 
-### Clean
+In another terminal, submit jobs:
 
 ```bash
-make clean
+./jobctl submit hash README.md
+./jobctl submit wordcount README.md
+./jobctl submit sleep 10
 ```
 
-### Install to System
+Each submission returns a job ID. Inspect a job or the whole scheduler table:
 
 ```bash
-sudo make install
+./jobctl status 1
+./jobctl list
 ```
 
-Installs as `ipc-send` and `ipc-recv` to `/usr/local/bin`.
+Example output:
 
-### Create Distribution Tarball
-
-```bash
-make dist
+```text
+ID     TYPE       STATUS      PROGRESS WORKER  RESULT / ARGUMENT
+1      hash       succeeded   100%      4123    CRC32=0x0D4F7A30 (2714 bytes)
+2      sleep      running      40%      4124    10
 ```
 
-Creates `posix-ipc-<version>.tar.gz`.
+## Commands
 
-## Usage
+```text
+jobd [-w workers] [-v] [--help] [--version]
 
-The receiver **must** be started **before** the sender, as the receiver creates the IPC objects.
-
-### Receiver
-
-```bash
-./recv_c [options]
+jobctl submit hash <file>
+jobctl submit wordcount <file>
+jobctl submit sleep <seconds>
+jobctl status <job-id>
+jobctl list
 ```
 
-| Option                       | Description                                            |
-| ---------------------------- | ------------------------------------------------------ |
-| `-o, --output <path>`      | Custom output file path (default:`<name>__recv`)     |
-| `-f, --force`              | Overwrite existing output file                         |
-| `-c, --chunk-size <bytes>` | Shared memory chunk size (512–1048576, default: 4096) |
-| `-t, --timeout <seconds>`  | Message queue timeout (1–300, default: 30)            |
-| `-v, --verbose`            | Enable debug-level logging                             |
-| `-q, --quiet`              | Suppress info/debug output                             |
-| `--log-file <path>`        | Write logs to file (appended)                          |
-| `--help`                   | Show help and exit                                     |
-| `--version`                | Show version and exit                                  |
+`sleep` accepts an integer from 1 through 300. Hash and word-count jobs report errors as failed jobs if a file cannot be opened or read.
 
-#### Examples
+## Architecture
 
-```bash
-# Basic usage
-./recv_c
-
-# Custom output with verbose logging
-./recv_c -v -o received_file.bin
-
-# Overwrite existing file with larger chunk size
-./recv_c -f -c 65536
-
-# Quiet mode with log to file
-./recv_c -q --log-file /tmp/recv.log
+```text
+jobctl clients
+     │ submission + private reply queue
+     ▼
+ jobd scheduler ─────► work queue ─────► worker processes
+     │                                      │
+     └──── shared-memory job table ◄────────┘
+                 (process-shared semaphore)
 ```
 
-### Sender
+| Resource | POSIX primitive | Name | Purpose |
+| --- | --- | --- | --- |
+| Submission queue | Message queue | `/posix_job_requests` | Clients submit jobs to `jobd` |
+| Work queue | Message queue | `/posix_job_work` | Scheduler dispatches assigned jobs |
+| Job table | Shared memory | `/posix_job_state` | Status, progress, results, and IDs |
+| Lock | Process-shared semaphore | within job table | Keeps shared updates consistent |
+| Reply queues | Message queues | `/posix_job_reply_<pid>` | Submission acknowledgement per client |
 
-```bash
-./send_c [options] <filename>
-```
+## Design notes and next steps
 
-| Option                       | Description                                            |
-| ---------------------------- | ------------------------------------------------------ |
-| `-c, --chunk-size <bytes>` | Shared memory chunk size (512–1048576, default: 4096) |
-| `-t, --timeout <seconds>`  | Message queue timeout (1–300, default: 30)            |
-| `-v, --verbose`            | Enable debug-level logging                             |
-| `-q, --quiet`              | Suppress info/debug output                             |
-| `--log-file <path>`        | Write logs to file (appended)                          |
-| `--help`                   | Show help and exit                                     |
-| `--version`                | Show version and exit                                  |
-
-#### Examples
-
-```bash
-# Basic file transfer
-./send_c document.txt
-
-# Transfer a large binary file with verbose progress
-./send_c -v -c 65536 bigfile.iso
-
-# Quiet mode
-./send_c -q image.png
-```
-
-## How It Works
-
-### IPC Objects
-
-| Object        | Name             | Purpose                                    |
-| ------------- | ---------------- | ------------------------------------------ |
-| Shared Memory | `/ipc_shm`     | Data buffer for transferring file contents |
-| Send Queue    | `/ipc_mq_send` | Control messages: sender → receiver       |
-| Ack Queue     | `/ipc_mq_ack`  | Acknowledgment: receiver → sender         |
-
-### Communication Protocol
-
-![1785450818664](image/README/1785450818664.png)
-
-### Message Types
-
-| Type                        | Value | Purpose                           |
-| --------------------------- | ----- | --------------------------------- |
-| `SENDER_DATA_TYPE`        | 1     | Data chunk ready in shared memory |
-| `RECV_DONE_TYPE`          | 2     | Receiver finished reading chunk   |
-| `FILE_NAME_TRANSFER_TYPE` | 3     | File name transfer                |
-
-### Output File Naming
-
-If no custom output path is specified (`-o`), the receiver appends `__recv` before the file extension:
-
-| Input File         | Output File              |
-| ------------------ | ------------------------ |
-| `document.txt`   | `document__recv.txt`   |
-| `image.png`      | `image__recv.png`      |
-| `archive.tar.gz` | `archive__recv.tar.gz` |
-| `noext`          | `noext__recv`          |
-
-## Data Integrity
-
-At the end of every transfer, the sender computes a CRC32 checksum over all data sent and transmits it to the receiver. The receiver independently computes the CRC32 over all received data and compares the two values:
-
-- **MATCH** — Data integrity verified, file is intact.
-- **MISMATCH** — Corruption detected. The output file should be discarded.
-
-## Logging
-
-Both programs feature a structured logging system with:
-
-| Level     | Prefix                  | Default Output       |
-| --------- | ----------------------- | -------------------- |
-| `ERROR` | `[timestamp] [ERROR]` | Always displayed     |
-| `WARN`  | `[timestamp] [WARN]`  | Visible unless`-q` |
-| `INFO`  | `[timestamp] [INFO]`  | Visible unless`-q` |
-| `DEBUG` | `[timestamp] [DEBUG]` | Only with`-v`      |
-
-Use `--log-file <path>` to append logs to a file in addition to stderr.
-
-## Performance Tuning
-
-- **Larger chunk sizes** (e.g., 64 KB–1 MB) reduce IPC overhead for large files.
-- **Smaller chunk sizes** (e.g., 512 bytes–4 KB) reduce memory footprint for constrained systems.
-- Default chunk size (4 KB) balances performance and memory usage for general use.
-
-## Error Handling
-
-Both programs validate:
-
-- Input file existence, type (regular file), and read permissions.
-- Message queue operations with descriptive error messages.
-- Shared memory mapping and I/O operations.
-- Output file overwrite protection (receiver).
-
-On any error, IPC resources are properly cleaned up before exit.
-
-## Troubleshooting
-
-| Symptom                                 | Likely Cause                        | Solution                                                                  |
-| --------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| `shm_open: No such file or directory` | Sender started before receiver      | Start`recv_c` first                                                     |
-| `File exists` on output               | Output file already exists          | Use`-f` to overwrite or `-o` with new path                            |
-| `shm_open: File exists`               | Stale IPC objects from previous run | Kill receiver with`Ctrl+C` to trigger cleanup, or manually `ipcrm -a` |
-| Slow transfer                           | Small chunk size                    | Increase with`-c` option                                                |
-| **CRC32 MISMATCH**                | Data corruption                     | Re-transfer the file                                                      |
+The scheduler deliberately runs a bounded set of predefined task types rather than executing arbitrary shell commands. This keeps the project safe and makes execution behavior predictable. Strong next extensions would be job priorities, cancellation, persistent history, job timeouts, retry policies, an event-log queue, and worker-health monitoring/restart.
 
 ## Cleanup
 
-- Press `Ctrl+C` in either program to trigger graceful cleanup.
-- The receiver unlinks all IPC objects (shared memory and message queues) on normal exit.
-- The sender only closes its connections (receiver owns the IPC objects).
-
-
-
-## Author
-
-**Toan Tran**
+Press `Ctrl+C` in `jobd`. The daemon closes and unlinks the queues and shared-memory object it owns. If a process is killed with `SIGKILL`, restart `jobd`; it removes stale objects before creating a fresh scheduler instance.
 
 ## License
 
-This project is provided under the [MIT License](LICENSE).
+Provided under the [MIT License](LICENSE).

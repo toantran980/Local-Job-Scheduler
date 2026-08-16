@@ -1,27 +1,22 @@
-# Production-Grade POSIX IPC Sender & Receiver - TODO
+# POSIX IPC Local Job Scheduler — Roadmap
 
-## Progress
-- [x] Completed basic README.md
-- [x] Plan approved for production improvements
+## Completed in v2.0.0
 
-## Implementation Steps
+- [x] Replace file-transfer protocol with job submission and dispatch
+- [x] Add scheduler daemon (`jobd`) and command-line client (`jobctl`)
+- [x] Add configurable worker pool using `fork`
+- [x] Store job IDs, states, progress, results, and worker PID in shared memory
+- [x] Protect shared state with a process-shared POSIX semaphore
+- [x] Add private client reply queues for synchronous submission confirmation
+- [x] Implement hash, word-count, and progress-reporting sleep jobs
+- [x] Document the architecture and IPC resources
 
-### Stage 1: Foundation
-- [x] Create `VERSION` file
-- [x] Create `src/msg.h` — Updated shared header
-- [x] Create `src/log.h` — Logging module header
-- [x] Create `src/log.c` — Logging module implementation
-- [x] Create `src/crc32.h` — CRC32 checksum header
-- [x] Create `src/crc32.c` — CRC32 checksum implementation
-- [x] Create `src/ipc_utils.h` — Shared IPC utilities header
-- [x] Create `src/ipc_utils.c` — Shared IPC utilities implementation
+## Future improvements
 
-### Stage 2: Main Programs
-- [x] Create `src/sender.c` — Refactored sender with CLI, progress, CRC32, signal handling
-- [x] Create `src/receiver.c` — Refactored receiver with CLI, output options, CRC32 verification
-
-### Stage 3: Build & Documentation
-- [x] Update `Makefile` — Build system with install/uninstall/dist targets
-- [x] Update `README.md` — Comprehensive documentation of all features
-- [x] Test build with `make` — **SUCCESS** (zero errors, zero warnings)
-- [x] Test build with `make debug` — **SUCCESS** (zero errors)
+- [ ] Priority queues and fair scheduling
+- [ ] Job cancellation and timeout handling
+- [ ] Worker health checks and automatic worker restart
+- [ ] Persistent job history and restart recovery
+- [ ] Retry policies with backoff
+- [ ] Event stream for live status updates
+- [ ] Unit and integration tests on Linux CI
