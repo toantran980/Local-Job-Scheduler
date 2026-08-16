@@ -11,6 +11,20 @@
 #include <mqueue.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <time.h>
+
+/* ===================================================================
+ * IPC resource names and message sizing
+ * =================================================================== */
+
+/** Named queue carrying data from the sender to the receiver. */
+#define MQ_SEND_NAME "/posix_ipc_send"
+
+/** Named queue carrying acknowledgements back to the sender. */
+#define MQ_ACK_NAME "/posix_ipc_ack"
+
+/** Maximum size of a single queue message, in bytes. */
+#define MQ_MSG_SIZE 4096
 
 #ifdef __cplusplus
 extern "C" {
